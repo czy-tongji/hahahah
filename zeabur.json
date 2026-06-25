@@ -1,0 +1,6 @@
+{
+    "start": "gunicorn -w 4 -b 0.0.0.0:$PORT crowdmap_app:app",
+    "build": {
+        "python": "3.10"
+    }
+}

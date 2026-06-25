@@ -1,0 +1,604 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>曹杨新村 · 公众投诉标注平台</title>
+<link rel="stylesheet" href="https://cdn.bootcdn.net/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
+<style>
+/* ── Reset & Base ── */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif; font-size: 14px; color: #2c3e50; background: #f5f6fa; }
+
+/* ── Layout ── */
+#app { display: flex; height: 100vh; }
+#sidebar { width: 380px; min-width: 380px; background: #fff; display: flex; flex-direction: column; border-right: 1px solid #dcdde1; z-index: 1000; overflow: hidden; }
+#map-wrap { flex: 1; position: relative; }
+#map { width: 100%; height: 100%; }
+
+/* ── Sidebar Header ── */
+.sidebar-header { background: linear-gradient(135deg, #2c3e50, #34495e); color: #fff; padding: 18px 20px; }
+.sidebar-header h1 { font-size: 18px; font-weight: 700; letter-spacing: 1px; }
+.sidebar-header h1 small { font-size: 12px; font-weight: 400; opacity: 0.8; display: block; margin-top: 2px; }
+.sidebar-header .stats-bar { display: flex; gap: 16px; margin-top: 10px; font-size: 13px; }
+.sidebar-header .stats-bar span { background: rgba(255,255,255,0.15); padding: 4px 10px; border-radius: 12px; }
+
+/* ── Tab Nav ── */
+.tab-nav { display: flex; border-bottom: 1px solid #dcdde1; background: #fafafa; }
+.tab-btn { flex: 1; padding: 10px; border: none; background: none; font-size: 13px; color: #7f8c8d; cursor: pointer; transition: all 0.2s; border-bottom: 2px solid transparent; }
+.tab-btn:hover { color: #2c3e50; background: #f0f0f0; }
+.tab-btn.active { color: #2c3e50; font-weight: 600; border-bottom-color: #2c3e50; }
+
+/* ── Tab Content ── */
+.tab-content { flex: 1; overflow-y: auto; }
+.tab-pane { display: none; padding: 14px 16px; }
+.tab-pane.active { display: block; }
+
+/* ── Instructions ── */
+.instructions h3 { font-size: 14px; margin-bottom: 8px; color: #2c3e50; }
+.instructions ol { padding-left: 18px; line-height: 1.8; color: #555; font-size: 13px; }
+.instructions ol li { margin-bottom: 4px; }
+.instructions .tip { background: #eaf7ee; border-left: 3px solid #27ae60; padding: 10px 14px; border-radius: 4px; margin-top: 12px; font-size: 12px; color: #2d6a4f; }
+
+/* ── Legend ── */
+.legend-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; }
+.legend-item { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 4px; font-size: 12px; background: #f8f9fa; }
+.legend-dot { width: 14px; height: 14px; border-radius: 50%; flex-shrink: 0; border: 2px solid rgba(0,0,0,0.15); }
+
+/* ── Complaint List ── */
+.complaint-list { display: flex; flex-direction: column; gap: 6px; }
+.complaint-item { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; background: #f8f9fa; border-radius: 6px; border-left: 4px solid #bdc3c7; cursor: pointer; transition: all 0.15s; }
+.complaint-item:hover { background: #eef1f5; transform: translateX(2px); }
+.complaint-item .emoji { font-size: 20px; line-height: 1; }
+.complaint-item .info { flex: 1; min-width: 0; }
+.complaint-item .info .row1 { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.complaint-item .info .row1 .tag { font-size: 11px; padding: 1px 6px; border-radius: 3px; background: #ecf0f1; color: #555; }
+.complaint-item .info .notes { font-size: 12px; color: #888; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.complaint-item .info .time { font-size: 11px; color: #aaa; margin-top: 1px; }
+.complaint-item .del-btn { border: none; background: none; color: #ccc; cursor: pointer; padding: 2px 4px; font-size: 14px; line-height: 1; border-radius: 3px; }
+.complaint-item .del-btn:hover { color: #e74c3c; background: #fde8e8; }
+.empty-msg { text-align: center; color: #aaa; padding: 40px 0; font-size: 13px; }
+
+/* ── Stats ── */
+.stat-section { margin-bottom: 16px; }
+.stat-section h4 { font-size: 13px; color: #555; margin-bottom: 6px; font-weight: 600; }
+.stat-bar-wrap { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.stat-bar-label { font-size: 12px; min-width: 50px; text-align: right; color: #555; }
+.stat-bar-track { flex: 1; height: 16px; background: #ecf0f1; border-radius: 8px; overflow: hidden; }
+.stat-bar-fill { height: 100%; border-radius: 8px; transition: width 0.4s ease; }
+.stat-bar-count { font-size: 11px; color: #888; min-width: 30px; }
+
+/* ── Modal ── */
+.modal-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.45); z-index: 9999; align-items: center; justify-content: center; }
+.modal-overlay.open { display: flex; }
+.modal-box { background: #fff; border-radius: 12px; width: 440px; max-width: 94vw; max-height: 90vh; overflow-y: auto; box-shadow: 0 20px 60px rgba(0,0,0,0.3); }
+.modal-header { padding: 18px 22px 12px; border-bottom: 1px solid #ecf0f1; display: flex; align-items: center; gap: 10px; }
+.modal-header h2 { font-size: 17px; font-weight: 600; }
+.modal-header .coord { font-size: 12px; color: #888; margin-left: auto; }
+.modal-body { padding: 18px 22px 22px; }
+
+.form-label { display: block; font-size: 13px; font-weight: 600; color: #444; margin-bottom: 4px; margin-top: 14px; }
+.form-label:first-child { margin-top: 0; }
+.emotion-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+.emotion-btn { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 4px 8px; border: 2px solid #ecf0f1; border-radius: 8px; background: #fafafa; cursor: pointer; transition: all 0.15s; }
+.emotion-btn:hover { border-color: #bdc3c7; background: #f0f0f0; }
+.emotion-btn.selected { border-color: #2c3e50; background: #eef2f7; }
+.emotion-btn .emoji { font-size: 22px; }
+.emotion-btn .label { font-size: 11px; color: #555; }
+
+select, textarea { width: 100%; padding: 9px 12px; border: 1px solid #dcdde1; border-radius: 6px; font-size: 13px; font-family: inherit; background: #fafafa; transition: border 0.2s; }
+select:focus, textarea:focus { outline: none; border-color: #3498db; background: #fff; }
+textarea { resize: vertical; min-height: 60px; }
+
+.modal-actions { display: flex; gap: 8px; margin-top: 18px; }
+.btn { padding: 9px 20px; border: none; border-radius: 6px; font-size: 13px; font-weight: 600; cursor: pointer; transition: all 0.15s; }
+.btn-primary { background: #2c3e50; color: #fff; flex: 1; }
+.btn-primary:hover { background: #34495e; }
+.btn-secondary { background: #ecf0f1; color: #555; }
+.btn-secondary:hover { background: #dcdde1; }
+.btn-danger { background: #fee; color: #e74c3c; }
+.btn-danger:hover { background: #fdd; }
+.btn-sm { padding: 6px 14px; font-size: 12px; }
+
+/* ── Toast ── */
+.toast { position: fixed; bottom: 30px; left: 50%; transform: translateX(-50%); background: #2c3e50; color: #fff; padding: 10px 24px; border-radius: 8px; font-size: 14px; z-index: 99999; opacity: 0; transition: opacity 0.3s; pointer-events: none; }
+.toast.show { opacity: 1; }
+
+/* ── Responsive ── */
+@media (max-width: 768px) {
+    #app { flex-direction: column; }
+    #sidebar { width: 100%; min-width: 0; max-height: 45vh; border-right: none; border-bottom: 1px solid #dcdde1; }
+    .emotion-grid { grid-template-columns: repeat(5, 1fr); }
+}
+</style>
+</head>
+<body>
+
+<div id="app">
+    <!-- ── Sidebar ── -->
+    <aside id="sidebar">
+        <div class="sidebar-header">
+            <h1>📍 曹杨新村 · 公众投诉标注平台
+                <small>在地图上标出您觉得有问题的位置，并表达您的情绪</small>
+            </h1>
+            <div class="stats-bar">
+                <span id="statTotal">📌 0 条标注</span>
+                <span id="statToday">📅 今日 0</span>
+            </div>
+        </div>
+
+        <div class="tab-nav">
+            <button class="tab-btn active" data-tab="instructions">📖 说明</button>
+            <button class="tab-btn" data-tab="legend">🎨 图例</button>
+            <button class="tab-btn" data-tab="list">📋 列表</button>
+            <button class="tab-btn" data-tab="stats">📊 统计</button>
+        </div>
+
+        <div class="tab-content">
+            <!-- 说明 -->
+            <div class="tab-pane active" id="pane-instructions">
+                <div class="instructions">
+                    <h3>✏️ 如何标注？</h3>
+                    <ol>
+                        <li><strong>点击地图</strong>上的任意位置</li>
+                        <li>选择您对该问题的<strong>情绪</strong>（必选）</li>
+                        <li>选择问题<strong>类别</strong>（可选）</li>
+                        <li>填写<strong>备注</strong>描述具体情况（可选）</li>
+                        <li>点击 <strong>"提交标注"</strong> 完成</li>
+                    </ol>
+                    <div class="tip">
+                        💡 所有数据保存在本地服务器，可随时导出为 CSV 供分析使用
+                    </div>
+                    <div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap;">
+                        <button class="btn btn-primary btn-sm" onclick="exportCSV()">📥 导出 CSV</button>
+                        <button class="btn btn-danger btn-sm" onclick="clearAll()">🗑️ 清空数据</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 图例 -->
+            <div class="tab-pane" id="pane-legend">
+                <h3 style="font-size:14px;margin-bottom:6px;">情绪图例</h3>
+                <div class="legend-grid" id="legendGrid"></div>
+            </div>
+
+            <!-- 列表 -->
+            <div class="tab-pane" id="pane-list">
+                <div style="margin-bottom:8px;font-size:12px;color:#888;">
+                    共 <span id="listCount">0</span> 条标注（点击条目定位到地图）
+                </div>
+                <div class="complaint-list" id="complaintList">
+                    <div class="empty-msg">暂无标注数据<br/>点击地图添加第一条标注</div>
+                </div>
+            </div>
+
+            <!-- 统计 -->
+            <div class="tab-pane" id="pane-stats">
+                <div id="statsContent">
+                    <div class="empty-msg">暂无统计数据</div>
+                </div>
+            </div>
+        </div>
+    </aside>
+
+    <!-- ── Map ── -->
+    <div id="map-wrap">
+        <div id="map"></div>
+    </div>
+</div>
+
+<!-- ── Modal ── -->
+<div class="modal-overlay" id="modal">
+    <div class="modal-box">
+        <div class="modal-header">
+            <h2>📝 新增标注</h2>
+            <span class="coord" id="modalCoord"></span>
+        </div>
+        <div class="modal-body">
+            <label class="form-label">😡 您的情绪 <span style="color:#e74c3c;">*</span></label>
+            <div class="emotion-grid" id="emotionGrid">
+                <!-- filled by JS -->
+            </div>
+
+            <label class="form-label">📂 问题类别</label>
+            <select id="categorySelect">
+                <option value="">— 不指定 —</option>
+            </select>
+
+            <label class="form-label">💬 备注（描述具体情况）</label>
+            <textarea id="notesInput" placeholder="例如：小区东门垃圾堆放一周无人清理，气味难闻..."></textarea>
+
+            <div class="modal-actions">
+                <button class="btn btn-secondary" onclick="closeModal()">取消</button>
+                <button class="btn btn-primary" onclick="submitComplaint()">✅ 提交标注</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ── Toast ── -->
+<div class="toast" id="toast"></div>
+
+<!-- ── Scripts ── -->
+<script src="https://cdn.bootcdn.net/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+// ══════════════════════════════════════════════════════════
+//  Configuration
+// ══════════════════════════════════════════════════════════
+const EMOTIONS = {{ emotions | tojson }};
+const CATEGORIES = {{ categories | tojson }};
+const COLORS = Object.fromEntries(EMOTIONS.map(e => [e.id, e.color]));
+
+// Gaode tiles (works in China)
+const TILE_URL = 'https://{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}';
+const TILE_SUBDOMAINS = ['webrd01', 'webrd02', 'webrd03', 'webrd04'];
+const TILE_ATTR = '&copy; 高德地图';
+
+// Caoyang New Village center
+const CENTER = [31.245, 121.395];
+const ZOOM = 15;
+
+// ══════════════════════════════════════════════════════════
+//  State
+// ══════════════════════════════════════════════════════════
+let markers = {};           // id -> L.marker
+let markerLayer = null;     // L.layerGroup
+let clickLatLng = null;     // {lat, lng} from map click
+let dataCache = [];         // full complaint list
+
+// ══════════════════════════════════════════════════════════
+//  Init Map
+// ══════════════════════════════════════════════════════════
+const map = L.map('map', {
+    center: CENTER,
+    zoom: ZOOM,
+    zoomControl: true,
+    attributionControl: true
+});
+
+L.tileLayer(TILE_URL, {
+    subdomains: TILE_SUBDOMAINS,
+    attribution: TILE_ATTR,
+    maxZoom: 18
+}).addTo(map);
+
+markerLayer = L.layerGroup().addTo(map);
+
+// Click to add
+map.on('click', function(e) {
+    clickLatLng = { lat: e.latlng.lat, lng: e.latlng.lng };
+    openModal(clickLatLng);
+});
+
+// ══════════════════════════════════════════════════════════
+//  Modal
+// ══════════════════════════════════════════════════════════
+function openModal(latlng) {
+    document.getElementById('modalCoord').textContent =
+        latlng.lng.toFixed(5) + ', ' + latlng.lat.toFixed(5);
+    document.getElementById('modal').classList.add('open');
+    // clear selection
+    document.querySelectorAll('.emotion-btn').forEach(b => b.classList.remove('selected'));
+    document.getElementById('notesInput').value = '';
+}
+
+function closeModal() {
+    document.getElementById('modal').classList.remove('open');
+    clickLatLng = null;
+}
+
+// Close on overlay click
+document.getElementById('modal').addEventListener('click', function(e) {
+    if (e.target === this) closeModal();
+});
+
+// ══════════════════════════════════════════════════════════
+//  Build Emotion Grid
+// ══════════════════════════════════════════════════════════
+const emotionGrid = document.getElementById('emotionGrid');
+EMOTIONS.forEach(em => {
+    const btn = document.createElement('div');
+    btn.className = 'emotion-btn';
+    btn.dataset.emotion = em.id;
+    btn.innerHTML = `<span class="emoji">${em.emoji}</span><span class="label">${em.id}</span>`;
+    btn.addEventListener('click', function() {
+        document.querySelectorAll('.emotion-btn').forEach(b => b.classList.remove('selected'));
+        this.classList.add('selected');
+    });
+    emotionGrid.appendChild(btn);
+});
+
+// Build category select
+const catSelect = document.getElementById('categorySelect');
+CATEGORIES.forEach(cat => {
+    const opt = document.createElement('option');
+    opt.value = cat;
+    opt.textContent = cat;
+    catSelect.appendChild(opt);
+});
+
+// Build legend
+const legendGrid = document.getElementById('legendGrid');
+EMOTIONS.forEach(em => {
+    const div = document.createElement('div');
+    div.className = 'legend-item';
+    div.innerHTML = `<span class="legend-dot" style="background:${em.color}"></span>
+                      ${em.emoji} ${em.id}
+                      <span style="color:#999;font-size:10px;margin-left:auto;">${em.desc}</span>`;
+    legendGrid.appendChild(div);
+});
+
+// ══════════════════════════════════════════════════════════
+//  Submit
+// ══════════════════════════════════════════════════════════
+async function submitComplaint() {
+    const selected = document.querySelector('.emotion-btn.selected');
+    if (!selected) {
+        showToast('请先选择您的情绪 😡');
+        return;
+    }
+    const emotion = selected.dataset.emotion;
+    const category = document.getElementById('categorySelect').value;
+    const notes = document.getElementById('notesInput').value.trim();
+
+    const payload = {
+        lng: clickLatLng.lng,
+        lat: clickLatLng.lat,
+        emotion: emotion,
+        category: category,
+        notes: notes
+    };
+
+    try {
+        const resp = await fetch('/api/complaints', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify(payload)
+        });
+        if (!resp.ok) {
+            const err = await resp.json();
+            showToast('❌ ' + (err.error || '提交失败'));
+            return;
+        }
+        const result = await resp.json();
+        showToast('✅ ' + (result.message || '标注成功！'));
+        closeModal();
+        await loadData();
+    } catch (err) {
+        showToast('❌ 网络错误: ' + err.message);
+    }
+}
+
+// ══════════════════════════════════════════════════════════
+//  Load & Render Data
+// ══════════════════════════════════════════════════════════
+async function loadData() {
+    try {
+        const resp = await fetch('/api/complaints');
+        dataCache = await resp.json();
+    } catch (e) {
+        console.error('Load data error:', e);
+        return;
+    }
+    renderMarkers();
+    renderList();
+    renderStats();
+    updateStatsBar();
+}
+
+function renderMarkers() {
+    markerLayer.clearLayers();
+    markers = {};
+
+    dataCache.forEach(d => {
+        const color = COLORS[d.emotion] || '#95a5a6';
+        const emoji = EMOTIONS.find(e => e.id === d.emotion)?.emoji || '📍';
+        const size = Math.max(12, Math.min(22, 22 - dataCache.indexOf(d) * 0.1));
+
+        const marker = L.circleMarker([d.lat, d.lng], {
+            radius: 10,
+            fillColor: color,
+            color: '#fff',
+            weight: 2,
+            fillOpacity: 0.85
+        });
+
+        const catText = d.category ? ` | ${d.category}` : '';
+        const notesText = d.notes ? `<br/>💬 ${d.notes}` : '';
+        marker.bindPopup(`
+            <div style="min-width:150px;">
+                <div style="font-size:16px;margin-bottom:4px;">
+                    ${emoji} <strong>${d.emotion}</strong>${catText}
+                </div>
+                ${notesText}
+                <div style="font-size:11px;color:#999;margin-top:4px;">
+                    🕐 ${d.created_at || ''}
+                </div>
+                <button onclick="deleteComplaint(${d.id})" style="margin-top:6px;padding:2px 10px;border:1px solid #e74c3c;background:#fff;color:#e74c3c;border-radius:4px;cursor:pointer;font-size:12px;">
+                    🗑️ 删除
+                </button>
+            </div>
+        `);
+
+        marker.addTo(markerLayer);
+        markers[d.id] = marker;
+    });
+}
+
+function renderList() {
+    const container = document.getElementById('complaintList');
+    document.getElementById('listCount').textContent = dataCache.length;
+
+    if (dataCache.length === 0) {
+        container.innerHTML = '<div class="empty-msg">暂无标注数据<br/>点击地图添加第一条标注</div>';
+        return;
+    }
+
+    container.innerHTML = '';
+    dataCache.forEach(d => {
+        const em = EMOTIONS.find(e => e.id === d.emotion);
+        const emoji = em?.emoji || '📍';
+        const color = em?.color || '#95a5a6';
+        const catTag = d.category ? `<span class="tag">${d.category}</span>` : '';
+
+        const item = document.createElement('div');
+        item.className = 'complaint-item';
+        item.style.borderLeftColor = color;
+        item.innerHTML = `
+            <span class="emoji">${emoji}</span>
+            <div class="info">
+                <div class="row1">
+                    <strong>${d.emotion}</strong> ${catTag}
+                </div>
+                <div class="notes">${d.notes || '（无备注）'}</div>
+                <div class="time">🕐 ${d.created_at || ''}</div>
+            </div>
+            <button class="del-btn" title="删除">✕</button>
+        `;
+        // Click item → fly to marker
+        item.addEventListener('click', function(e) {
+            if (e.target.closest('.del-btn')) return;
+            const marker = markers[d.id];
+            if (marker) {
+                map.flyTo([d.lat, d.lng], 17);
+                marker.openPopup();
+            }
+        });
+        // Delete button
+        item.querySelector('.del-btn').addEventListener('click', function(e) {
+            e.stopPropagation();
+            deleteComplaint(d.id);
+        });
+        container.appendChild(item);
+    });
+}
+
+function renderStats() {
+    fetch('/api/stats').then(r => r.json()).then(stats => {
+        const container = document.getElementById('statsContent');
+        if (stats.total === 0) {
+            container.innerHTML = '<div class="empty-msg">暂无统计数据</div>';
+            return;
+        }
+
+        let html = `<div class="stat-section">
+            <h4>📊 总览</h4>
+            <div style="font-size:24px;font-weight:700;color:#2c3e50;">${stats.total}</div>
+            <div style="font-size:12px;color:#888;">条标注</div>
+        </div>`;
+
+        // Emotion breakdown
+        html += `<div class="stat-section"><h4>😡 情绪分布</h4>`;
+        const maxEmo = stats.emotions.length > 0 ? stats.emotions[0].count : 1;
+        stats.emotions.forEach(s => {
+            const em = EMOTIONS.find(e => e.id === s.emotion);
+            const pct = (s.count / stats.total * 100).toFixed(1);
+            html += `
+                <div class="stat-bar-wrap">
+                    <span class="stat-bar-label">${em?.emoji || ''} ${s.emotion}</span>
+                    <div class="stat-bar-track">
+                        <div class="stat-bar-fill" style="width:${s.count/maxEmo*100}%;background:${em?.color || '#95a5a6'}"></div>
+                    </div>
+                    <span class="stat-bar-count">${s.count} (${pct}%)</span>
+                </div>`;
+        });
+        html += `</div>`;
+
+        // Category breakdown
+        if (stats.categories.some(c => c.category)) {
+            html += `<div class="stat-section"><h4>📂 类别分布</h4>`;
+            const maxCat = stats.categories.length > 0 ? stats.categories[0].count : 1;
+            stats.categories.forEach(s => {
+                if (!s.category) return;
+                const pct = (s.count / stats.total * 100).toFixed(1);
+                html += `
+                    <div class="stat-bar-wrap">
+                        <span class="stat-bar-label">${s.category}</span>
+                        <div class="stat-bar-track">
+                            <div class="stat-bar-fill" style="width:${s.count/maxCat*100}%;background:#2c3e50"></div>
+                        </div>
+                        <span class="stat-bar-count">${s.count} (${pct}%)</span>
+                    </div>`;
+            });
+            html += `</div>`;
+        }
+
+        container.innerHTML = html;
+    }).catch(() => {});
+}
+
+function updateStatsBar() {
+    document.getElementById('statTotal').textContent = `📌 ${dataCache.length} 条标注`;
+    const today = dataCache.filter(d => {
+        if (!d.created_at) return false;
+        return d.created_at.startsWith(new Date().toISOString().slice(0, 10));
+    }).length;
+    document.getElementById('statToday').textContent = `📅 今日 ${today}`;
+}
+
+// ══════════════════════════════════════════════════════════
+//  Actions: Delete, Export, Clear
+// ══════════════════════════════════════════════════════════
+async function deleteComplaint(id) {
+    if (!confirm('确定要删除这条标注吗？')) return;
+    try {
+        await fetch('/api/delete/' + id, {method: 'DELETE'});
+        showToast('🗑️ 已删除');
+        await loadData();
+    } catch (e) {
+        showToast('❌ 删除失败');
+    }
+}
+
+function exportCSV() {
+    window.open('/api/export/csv', '_blank');
+    showToast('📥 正在下载 CSV...');
+}
+
+async function clearAll() {
+    if (!confirm('⚠️ 确定要清空所有标注数据吗？此操作不可撤销！')) return;
+    if (!confirm('🚨 再次确认：删除全部 ' + dataCache.length + ' 条数据？')) return;
+    try {
+        await fetch('/api/clear', {method: 'DELETE'});
+        showToast('🗑️ 已清空所有数据');
+        await loadData();
+    } catch (e) {
+        showToast('❌ 清空失败');
+    }
+}
+
+// ══════════════════════════════════════════════════════════
+//  Tab Switching
+// ══════════════════════════════════════════════════════════
+document.querySelectorAll('.tab-btn').forEach(btn => {
+    btn.addEventListener('click', function() {
+        document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+        this.classList.add('active');
+        const target = this.dataset.tab;
+        document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
+        document.getElementById('pane-' + target).classList.add('active');
+    });
+});
+
+// ══════════════════════════════════════════════════════════
+//  Toast
+// ══════════════════════════════════════════════════════════
+let toastTimer = null;
+function showToast(msg) {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 2500);
+}
+
+// ══════════════════════════════════════════════════════════
+//  Init
+// ══════════════════════════════════════════════════════════
+loadData();
+
+// Reload every 30s (for multi-user scenarios)
+setInterval(loadData, 30000);
+</script>
+</body>
+</html>
